@@ -1,0 +1,13 @@
+services:
+  # Aplikacja: http://localhost:8000
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    command: serve
+
+  # Testy: docker compose run --rm tests
+  tests:
+    build: .
+    command: test
+    profiles: ["test"]

@@ -6,6 +6,10 @@ use App\Http\Controllers\FlatController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\FlatMessageController;
+use App\Http\Controllers\AnnouncementController;
+use App\Http\Controllers\EventController;
+use App\Http\Controllers\TaskController;
+use App\Http\Controllers\TaskTemplateController;
 
 Route::get('/', function () {
     return view('welcome');
@@ -47,6 +51,32 @@ Route::middleware('auth')->group(function () {
     Route::post('/flat-bills/{bill}/submit-payment', [FlatBillController::class, 'submitPayment'])->name('flat-bills.submit-payment');
     Route::patch('/flat-bill-payments/{payment}/approve', [FlatBillController::class, 'approvePayment'])->name('flat-bill-payments.approve');
     Route::patch('/flat-bill-payments/{payment}/reset', [FlatBillController::class, 'resetPayment'])->name('flat-bill-payments.reset');
+
+    // WF-09 / WF-10: harmonogram, wykonanie i edycja zadań oraz szablony (administrator)
+    Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index');
+    Route::post('/tasks', [TaskController::class, 'store'])->name('tasks.store');
+    Route::patch('/tasks/{task}', [TaskController::class, 'update'])->name('tasks.update');
+    Route::delete('/tasks/{task}', [TaskController::class, 'destroy'])->name('tasks.destroy');
+    Route::patch('/tasks/{task}/complete', [TaskController::class, 'complete'])->name('tasks.complete');
+    Route::patch('/tasks/{task}/reopen', [TaskController::class, 'reopen'])->name('tasks.reopen');
+
+    Route::post('/task-templates', [TaskTemplateController::class, 'store'])->name('task-templates.store');
+    Route::patch('/task-templates/{template}', [TaskTemplateController::class, 'update'])->name('task-templates.update');
+    Route::delete('/task-templates/{template}', [TaskTemplateController::class, 'destroy'])->name('task-templates.destroy');
+    Route::post('/task-templates/{template}/generate', [TaskTemplateController::class, 'generate'])->name('task-templates.generate');
+
+    // WF-11: ogłoszenia mieszkania
+    Route::get('/announcements', [AnnouncementController::class, 'index'])->name('announcements.index');
+    Route::post('/announcements', [AnnouncementController::class, 'store'])->name('announcements.store');
+    Route::patch('/announcements/{announcement}', [AnnouncementController::class, 'update'])->name('announcements.update');
+    Route::delete('/announcements/{announcement}', [AnnouncementController::class, 'destroy'])->name('announcements.destroy');
+    Route::patch('/announcements/{announcement}/pin', [AnnouncementController::class, 'togglePin'])->name('announcements.pin');
+
+    // WF-12: wspólny kalendarz wydarzeń
+    Route::get('/calendar', [EventController::class, 'index'])->name('calendar.index');
+    Route::post('/events', [EventController::class, 'store'])->name('events.store');
+    Route::patch('/events/{event}', [EventController::class, 'update'])->name('events.update');
+    Route::delete('/events/{event}', [EventController::class, 'destroy'])->name('events.destroy');
 });
 
 require __DIR__.'/auth.php';

@@ -21,6 +21,17 @@ The project uses the following technologies:
 - **Composer** – PHP dependency management.
 - **Git and GitHub** – version control and project collaboration.
 
+## Modules
+
+| ID | Requirement | Where |
+|----|-------------|-------|
+| WF-09 | Task schedule and completion (MUST) | `/tasks` — weekly schedule, overdue tasks, mark done / reopen |
+| WF-10 | Creating and editing tasks (MUST) | `/tasks` — tasks and recurring task templates with assignee rotation; administrator only |
+| WF-11 | Flat announcements (SHOULD) | `/announcements` — author edits, author or admin deletes, admin pins |
+| WF-12 | Shared events calendar (SHOULD) | `/calendar` — month view with events, task deadlines and bill due dates |
+
+All modules are available from the navigation bar (Rozliczenia · Zadania · Ogłoszenia · Kalendarz).
+
 ## Requirements
 To run the application locally, the following software is required:
 
@@ -110,6 +121,12 @@ For frontend development with Vite, run the following command in a separate term
 
 ```bash
 npm run dev
+```
+
+## Tests
+
+```bash
+php artisan test
 ```
 
 ## Authors

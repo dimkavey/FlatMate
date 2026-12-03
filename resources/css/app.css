@@ -1,3 +1,31 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Wspólne klasy dla modułów: zadania, ogłoszenia, kalendarz */
+@layer components {
+    .fm-card {
+        @apply rounded-2xl border border-slate-800/90 bg-[#111827]/90 shadow-xl shadow-black/30;
+    }
+    .fm-label {
+        @apply block text-xs font-medium uppercase tracking-wider text-slate-300;
+    }
+    .fm-input {
+        @apply mt-2 w-full rounded-xl border border-slate-700/80 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder-slate-500 transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30;
+    }
+    .fm-btn-primary {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-600/25 transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40;
+    }
+    .fm-btn-ghost {
+        @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 hover:text-white;
+    }
+    .fm-btn-success {
+        @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-600/90 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500;
+    }
+    .fm-btn-danger {
+        @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-900/60 hover:text-rose-100;
+    }
+    .fm-badge {
+        @apply inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold;
+    }
+}

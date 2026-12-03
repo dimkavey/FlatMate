@@ -14,12 +14,14 @@ class FlatBillPayment extends Model
     protected $fillable = [
         'flat_bill_id',
         'user_id',
+        'amount',
         'status',
         'submitted_at',
         'approved_at',
     ];
 
     protected $casts = [
+        'amount' => 'decimal:2',
         'submitted_at' => 'datetime',
         'approved_at' => 'datetime',
     ];

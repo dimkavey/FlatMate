@@ -48,3 +48,17 @@ function something()
 {
     // ..
 }
+
+/**
+ * Tworzy mieszkanie z administratorem i podanymi mieszkańcami.
+ *
+ * @return array{0: \App\Models\Flat, 1: \App\Models\User, 2: \App\Models\User}
+ */
+function flatWithMembers(): array
+{
+    $flat = \App\Models\Flat::create(['name' => 'Testowe M3', 'invite_code' => strtoupper(\Illuminate\Support\Str::random(6))]);
+    $admin = \App\Models\User::factory()->create(['flat_id' => $flat->id, 'is_admin' => true, 'name' => 'Ala Admin']);
+    $member = \App\Models\User::factory()->create(['flat_id' => $flat->id, 'is_admin' => false, 'name' => 'Bartek Mieszkaniec']);
+
+    return [$flat, $admin, $member];
+}
