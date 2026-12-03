@@ -45,6 +45,8 @@
                 </div>
             </header>
 
+            @include('partials.flat-nav')
+
             @php
                 $membersCount = isset($members) ? max($members->count(), 1) : 1;
                 $totalAmount = isset($expenses) ? $expenses->sum('amount') : 0;
