@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
 class TaskScheduler
 {
     /** Maksymalna liczba wystąpień generowanych jednym kliknięciem. */
-    public const MAX_OCCURRENCES = 31;
+    public const MAX_OCCURRENCES = 26;
 
     /**
      * @return int liczba nowo utworzonych zadań

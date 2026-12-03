@@ -204,7 +204,7 @@
                                     @if($template->recurrence !== 'none')
                                         <div>
                                             <label class="fm-label text-[10px]" for="gen-count-{{ $template->id }}">Ile razy</label>
-                                            <input id="gen-count-{{ $template->id }}" type="number" name="occurrences" value="4" min="1" max="31" required class="fm-input !mt-1 w-20 !py-1.5">
+                                            <input id="gen-count-{{ $template->id }}" type="number" name="occurrences" value="4" min="1" max="{{ \App\Services\TaskScheduler::MAX_OCCURRENCES }}" required class="fm-input !mt-1 w-20 !py-1.5">
                                         </div>
                                     @else
                                         <input type="hidden" name="occurrences" value="1">

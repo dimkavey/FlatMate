@@ -95,6 +95,12 @@
                 </div>
             @endif
 
+            @if (session('error'))
+                <div role="alert" class="mt-6 rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+                    {{ session('error') }}
+                </div>
+            @endif
+
             @if ($errors->any())
                 <div class="mt-6 rounded-xl border border-rose-500/30 bg-rose-950/40 p-4 text-sm text-rose-200">
                     <p class="font-semibold text-rose-300">Popraw błędy w formularzu:</p>
@@ -297,7 +303,9 @@
                         <div class="mt-5 space-y-4">
                             @forelse ($bills ?? [] as $bill)
                                 @php
-                                    $sharePerPerson = round($bill->amount / $membersCount, 2);
+                                    // Udział liczony dla osób uczestniczących w rozliczeniu tego rachunku (BŁ-08)
+                                    $billParticipants = max($bill->payments->count(), 1);
+                                    $sharePerPerson = round($bill->amount / $billParticipants, 2);
                                     $currentUserPayment = $bill->payments->firstWhere('user_id', Auth::id());
                                 @endphp
                                 <div class="rounded-xl border border-slate-800/90 bg-slate-950/60 p-4">
@@ -318,7 +326,7 @@
                                                     Razem: {{ number_format($bill->amount, 2, ',', ' ') }} zł
                                                 </div>
                                                 <div class="text-xs text-slate-400">
-                                                    Na osobę ({{ $membersCount }}): <strong class="text-white">{{ number_format($sharePerPerson, 2, ',', ' ') }} zł</strong>
+                                                    Na osobę ({{ $billParticipants }}): <strong class="text-white">{{ number_format($sharePerPerson, 2, ',', ' ') }} zł</strong>
                                                 </div>
                                             </div>
 
@@ -369,7 +377,7 @@
                                                 Rozliczenie mieszkańców
                                             </span>
 
-                                            @if(!$isCurrentUserAdmin && (!$currentUserPayment || $currentUserPayment->status === \App\Models\FlatBillPayment::STATUS_PENDING))
+                                            @if(!$isCurrentUserAdmin && $currentUserPayment && $currentUserPayment->status === \App\Models\FlatBillPayment::STATUS_PENDING)
                                                 <form action="{{ route('flat-bills.submit-payment', $bill) }}" method="POST">
                                                     @csrf
                                                     <button
@@ -399,7 +407,7 @@
                                                             @endif
                                                         </div>
                                                         <div class="text-slate-400">
-                                                            Udział: {{ number_format($sharePerPerson, 2, ',', ' ') }} zł
+                                                            Udział: {{ number_format($payment->amount ?? $sharePerPerson, 2, ',', ' ') }} zł
                                                         </div>
                                                     </div>
 
@@ -574,7 +582,9 @@
                         <div class="space-y-4">
                             @forelse ($expenses ?? [] as $expense)
                                 @php
-                                    $expenseShare = round($expense->amount / $membersCount, 2);
+                                    // Udział liczony dla osób uczestniczących w rozliczeniu tego wydatku (BŁ-08)
+                                    $expenseParticipants = max($expense->payments->count(), 1);
+                                    $expenseShare = round($expense->amount / $expenseParticipants, 2);
                                     $isExpenseOwner = (int) $expense->user_id === (int) Auth::id();
                                     $authorStillInFlat = !is_null($expense->user_id) && isset($members) && $members->contains('id', (int) $expense->user_id);
                                     $canDeleteExpense = $isExpenseOwner || !$authorStillInFlat;
@@ -602,7 +612,7 @@
                                                     Razem: {{ number_format($expense->amount, 2, ',', ' ') }} zł
                                                 </div>
                                                 <div class="text-xs text-slate-400">
-                                                    Na osobę ({{ $membersCount }}): <strong class="text-white">{{ number_format($expenseShare, 2, ',', ' ') }} zł</strong>
+                                                    Na osobę ({{ $expenseParticipants }}): <strong class="text-white">{{ number_format($expenseShare, 2, ',', ' ') }} zł</strong>
                                                 </div>
                                             </div>
 
@@ -664,7 +674,7 @@
                                                 Rozliczenie wydatku
                                             </span>
 
-                                            @if(!$isExpenseOwner && (!$currentUserExpensePayment || $currentUserExpensePayment->status === \App\Models\ExpensePayment::STATUS_PENDING))
+                                            @if(!$isExpenseOwner && $currentUserExpensePayment && $currentUserExpensePayment->status === \App\Models\ExpensePayment::STATUS_PENDING)
                                                 <form action="{{ route('expenses.submit-payment', $expense) }}" method="POST">
                                                     @csrf
                                                     <button
@@ -691,7 +701,7 @@
                                                             @endif
                                                         </div>
                                                         <div class="text-slate-400">
-                                                            Udział: {{ number_format($expenseShare, 2, ',', ' ') }} zł
+                                                            Udział: {{ number_format($payment->amount ?? $expenseShare, 2, ',', ' ') }} zł
                                                         </div>
                                                     </div>
 

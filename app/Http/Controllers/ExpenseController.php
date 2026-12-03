@@ -13,24 +13,51 @@ use Illuminate\Http\Request;
 
 class ExpenseController extends Controller
 {
-    private function syncPaymentsForExpense(Expense $expense): void
+    /**
+     * Tworzy udziały w wydatku dla mieszkańców obecnych w chwili jego dodania (BŁ-08).
+     * Udział autora jest od razu opłacony; kwota udziału zapisywana jest w rekordzie spłaty.
+     */
+    private function createPaymentsForExpense(Expense $expense): void
     {
-        $memberIds = User::where('flat_id', $expense->flat_id)->pluck('id');
+        $memberIds = User::where('flat_id', $expense->flat_id)->orderBy('id')->pluck('id');
+        $share = round($expense->amount / max($memberIds->count(), 1), 2);
 
         foreach ($memberIds as $userId) {
             $isCreator = (int) $userId === (int) $expense->user_id;
 
             ExpensePayment::firstOrCreate(
+                ['expense_id' => $expense->id, 'user_id' => $userId],
                 [
-                    'expense_id' => $expense->id,
-                    'user_id' => $userId,
-                ],
-                [
+                    'amount' => $share,
                     'status' => $isCreator ? ExpensePayment::STATUS_PAID : ExpensePayment::STATUS_PENDING,
                     'approved_at' => $isCreator ? now() : null,
                 ]
             );
         }
+    }
+
+    /** Po zmianie kwoty dzieli ją na nowo między tych samych uczestników (TS-03 krok 5). */
+    private function recalculateShares(Expense $expense): void
+    {
+        $payments = $expense->payments()->get();
+
+        if ($payments->isEmpty()) {
+            $this->createPaymentsForExpense($expense);
+            return;
+        }
+
+        $share = round($expense->amount / $payments->count(), 2);
+        $expense->payments()->update(['amount' => $share]);
+    }
+
+    /** Udział z rekordu spłaty; dla danych sprzed poprawki — kwota / liczba uczestników. */
+    private function shareOf($payment, $parent): float
+    {
+        if ($payment->amount !== null) {
+            return (float) $payment->amount;
+        }
+
+        return round($parent->amount / max($parent->payments->count(), 1), 2);
     }
 
     public function index(Request $request)
@@ -48,17 +75,11 @@ class ExpenseController extends Controller
         $flat = Flat::find($user->flat_id);
         $members = User::where('flat_id', $user->flat_id)->orderBy('name')->get();
         $admin = $members->firstWhere('is_admin', true);
-        $membersCount = max($members->count(), 1);
 
         $expenses = Expense::with(['user', 'payments.user'])
             ->where('flat_id', $user->flat_id)
             ->latest()
             ->get();
-
-        foreach ($expenses as $expense) {
-            $this->syncPaymentsForExpense($expense);
-            $expense->load(['user', 'payments.user']);
-        }
 
         $bills = FlatBill::with(['payments.user'])
             ->where('flat_id', $user->flat_id)
@@ -66,23 +87,6 @@ class ExpenseController extends Controller
             ->orderBy('type')
             ->get();
 
-        foreach ($bills as $bill) {
-            foreach ($members as $member) {
-                $isAdminMember = $admin && (int) $member->id === (int) $admin->id;
-
-                FlatBillPayment::firstOrCreate(
-                    [
-                        'flat_bill_id' => $bill->id,
-                        'user_id' => $member->id,
-                    ],
-                    [
-                        'status' => $isAdminMember ? FlatBillPayment::STATUS_PAID : FlatBillPayment::STATUS_PENDING,
-                        'approved_at' => $isAdminMember ? now() : null,
-                    ]
-                );
-            }
-            $bill->load('payments.user');
-        }
 
         $messages = FlatMessage::with('user')
             ->where('flat_id', $user->flat_id)
@@ -105,7 +109,7 @@ class ExpenseController extends Controller
 
             $payment = $bill->payments->firstWhere('user_id', $user->id);
             if ($payment && $payment->status !== FlatBillPayment::STATUS_PAID) {
-                $share = round($bill->amount / $membersCount, 2);
+                $share = $this->shareOf($payment, $bill);
                 $recipientName = $admin?->name ?? 'Administrator mieszkania';
                 $dueText = $bill->due_date ? $bill->due_date->format('d.m.Y') : '10. dzień następnego miesiąca';
 
@@ -130,7 +134,7 @@ class ExpenseController extends Controller
         foreach ($expenses as $expense) {
             $payment = $expense->payments->firstWhere('user_id', $user->id);
             if ($payment && $payment->status !== ExpensePayment::STATUS_PAID) {
-                $share = round($expense->amount / $membersCount, 2);
+                $share = $this->shareOf($payment, $expense);
                 $recipientName = $expense->user?->name ?? ($admin?->name ?? 'Autor wydatku');
                 $dueText = 'Na bieżąco';
 
@@ -158,8 +162,8 @@ class ExpenseController extends Controller
 
         foreach ($expenses as $expense) {
             if ((int) $expense->user_id === (int) $user->id) {
-                $share = round($expense->amount / $membersCount, 2);
                 foreach ($expense->payments as $p) {
+                    $share = $this->shareOf($p, $expense);
                     if ((int) $p->user_id !== (int) $user->id) {
                         if ($p->status === ExpensePayment::STATUS_PENDING) {
                             $othersOweMeTotal += $share;
@@ -174,8 +178,8 @@ class ExpenseController extends Controller
         $isCurrentUserAdmin = $admin && (int) $user->id === (int) $admin->id;
         if ($isCurrentUserAdmin) {
             foreach ($bills as $bill) {
-                $share = round($bill->amount / $membersCount, 2);
                 foreach ($bill->payments as $p) {
+                    $share = $this->shareOf($p, $bill);
                     if ((int) $p->user_id !== (int) $user->id) {
                         if ($p->status === FlatBillPayment::STATUS_PENDING) {
                             $othersOweMeTotal += $share;
@@ -220,7 +224,7 @@ class ExpenseController extends Controller
         $validated['user_id'] = $user->id;
 
         $expense = Expense::create($validated);
-        $this->syncPaymentsForExpense($expense);
+        $this->createPaymentsForExpense($expense);
 
         return redirect()->back()->with('success', 'Wydatek został dodany pomyślnie!');
     }
@@ -244,7 +248,7 @@ class ExpenseController extends Controller
         ]);
 
         $expense->update($validated);
-        $this->syncPaymentsForExpense($expense);
+        $this->recalculateShares($expense);
 
         return redirect()->back()->with('success', 'Zaktualizowano wydatek.');
     }
@@ -279,17 +283,12 @@ class ExpenseController extends Controller
             abort(403);
         }
 
-        $payment = ExpensePayment::firstOrCreate(
-            [
-                'expense_id' => $expense->id,
-                'user_id' => $user->id,
-            ],
-            [
-                'status' => (int) $user->id === (int) $expense->user_id
-                    ? ExpensePayment::STATUS_PAID
-                    : ExpensePayment::STATUS_PENDING,
-            ]
-        );
+        $payment = ExpensePayment::where('expense_id', $expense->id)->where('user_id', $user->id)->first();
+
+        if (!$payment) {
+            // Wydatek powstał, zanim użytkownik dołączył do mieszkania — nie bierze w nim udziału (BŁ-08)
+            return redirect()->back()->with('error', 'Nie uczestniczysz w rozliczeniu tego wydatku.');
+        }
 
         if ($payment->status !== ExpensePayment::STATUS_PAID) {
             $payment->update([

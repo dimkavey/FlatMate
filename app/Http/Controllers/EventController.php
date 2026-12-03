@@ -22,13 +22,11 @@ class EventController extends Controller
     {
         $user = $this->flatMember($request);
 
-        try {
-            $month = $request->filled('month')
-                ? CarbonImmutable::createFromFormat('!Y-m', $request->query('month'))
-                : CarbonImmutable::today()->startOfMonth();
-        } catch (\Throwable) {
-            $month = CarbonImmutable::today()->startOfMonth();
-        }
+        // BŁ-09: tylko poprawny miesiąc RRRR-MM (01–12); inaczej bieżący miesiąc (bez „przepełnienia” 2026-13 → 2027-01)
+        $monthParam = (string) $request->query('month', '');
+        $month = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $monthParam)
+            ? CarbonImmutable::createFromFormat('!Y-m', $monthParam)
+            : CarbonImmutable::today()->startOfMonth();
         $month = $month->startOfMonth();
 
         // Siatka kalendarza: pełne tygodnie od poniedziałku do niedzieli

@@ -7,26 +7,60 @@ use App\Models\FlatBillPayment;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class FlatBillController extends Controller
 {
-    private function syncPaymentsForBill(FlatBill $bill): void
-    {
-        $memberIds = User::where('flat_id', $bill->flat_id)->pluck('id');
+    private const TITLES = [
+        'rent' => 'Czynsz',
+        'electricity' => 'Prąd',
+        'gas' => 'Gaz',
+    ];
 
-        foreach ($memberIds as $userId) {
+    /**
+     * Udziały w rachunku dla mieszkańców obecnych w chwili jego dodania (BŁ-08).
+     * Administrator opłaca rachunek, więc jego udział jest od razu opłacony (BŁ-07).
+     */
+    private function createPaymentsForBill(FlatBill $bill): void
+    {
+        $members = User::where('flat_id', $bill->flat_id)->orderBy('id')->get(['id', 'is_admin']);
+        $share = round($bill->amount / max($members->count(), 1), 2);
+
+        foreach ($members as $member) {
             FlatBillPayment::firstOrCreate(
+                ['flat_bill_id' => $bill->id, 'user_id' => $member->id],
                 [
-                    'flat_bill_id' => $bill->id,
-                    'user_id' => $userId,
-                ],
-                [
-                    'status' => FlatBillPayment::STATUS_PENDING,
+                    'amount' => $share,
+                    'status' => $member->is_admin ? FlatBillPayment::STATUS_PAID : FlatBillPayment::STATUS_PENDING,
+                    'approved_at' => $member->is_admin ? now() : null,
                 ]
             );
         }
 
         $this->refreshBillPaidStatus($bill);
+    }
+
+    /** Po zmianie kwoty dzieli ją na nowo między tych samych uczestników. */
+    private function recalculateShares(FlatBill $bill): void
+    {
+        $count = $bill->payments()->count();
+
+        if ($count === 0) {
+            $this->createPaymentsForBill($bill);
+            return;
+        }
+
+        $bill->payments()->update(['amount' => round($bill->amount / $count, 2)]);
+        $this->refreshBillPaidStatus($bill);
+    }
+
+    /** Termin płatności: 10. dzień miesiąca po miesiącu rozliczeniowym. Format „!Y-m” zeruje dzień (BŁ-03). */
+    private function dueDateFor(string $billingMonth): string
+    {
+        return Carbon::createFromFormat('!Y-m', $billingMonth)
+            ->addMonthNoOverflow()
+            ->day(10)
+            ->toDateString();
     }
 
     private function refreshBillPaidStatus(FlatBill $bill): void
@@ -60,32 +94,31 @@ class FlatBillController extends Controller
             'billing_month' => 'required|date_format:Y-m',
         ]);
 
-        $titles = [
-            'rent' => 'Czynsz',
-            'electricity' => 'Prąd',
-            'gas' => 'Gaz',
-        ];
+        $exists = FlatBill::where('flat_id', $user->flat_id)
+            ->where('type', $validated['type'])
+            ->where('billing_month', $validated['billing_month'])
+            ->exists();
 
-        $dueDate = Carbon::createFromFormat('Y-m', $validated['billing_month'])
-            ->startOfMonth()
-            ->addMonth()
-            ->day(10)
-            ->toDateString();
+        if ($exists) {
+            // BŁ-10: nie nadpisujemy po cichu istniejącego rachunku
+            return redirect()->back()->withInput()->withErrors([
+                'billing_month' => 'Rachunek „' . self::TITLES[$validated['type']] . '” za ' . $validated['billing_month']
+                    . ' już istnieje. Aby zmienić kwotę, edytuj go na liście rachunków.',
+            ]);
+        }
 
-        $bill = FlatBill::updateOrCreate(
-            [
-                'flat_id' => $user->flat_id,
-                'type' => $validated['type'],
-                'billing_month' => $validated['billing_month'],
-            ],
-            [
-                'title' => $titles[$validated['type']],
-                'amount' => $validated['amount'],
-                'due_date' => $dueDate,
-            ]
-        );
+        $dueDate = $this->dueDateFor($validated['billing_month']);
 
-        $this->syncPaymentsForBill($bill);
+        $bill = FlatBill::create([
+            'flat_id' => $user->flat_id,
+            'type' => $validated['type'],
+            'billing_month' => $validated['billing_month'],
+            'title' => self::TITLES[$validated['type']],
+            'amount' => $validated['amount'],
+            'due_date' => $dueDate,
+        ]);
+
+        $this->createPaymentsForBill($bill);
 
         return redirect()->back()->with('success', 'Zapisano opłatę mieszkaniową (termin: ' . Carbon::parse($dueDate)->format('d.m.Y') . ').');
     }
@@ -104,14 +137,20 @@ class FlatBillController extends Controller
 
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
-            'billing_month' => 'required|date_format:Y-m',
+            'billing_month' => [
+                'required',
+                'date_format:Y-m',
+                // BŁ-11: zajęty miesiąc → komunikat zamiast błędu bazy danych (HTTP 500)
+                Rule::unique('flat_bills', 'billing_month')
+                    ->where('flat_id', $bill->flat_id)
+                    ->where('type', $bill->type)
+                    ->ignore($bill->id),
+            ],
+        ], [
+            'billing_month.unique' => 'Rachunek tego typu za wybrany miesiąc już istnieje.',
         ]);
 
-        $dueDate = Carbon::createFromFormat('Y-m', $validated['billing_month'])
-            ->startOfMonth()
-            ->addMonth()
-            ->day(10)
-            ->toDateString();
+        $dueDate = $this->dueDateFor($validated['billing_month']);
 
         $bill->update([
             'amount' => $validated['amount'],
@@ -119,7 +158,7 @@ class FlatBillController extends Controller
             'due_date' => $dueDate,
         ]);
 
-        $this->syncPaymentsForBill($bill);
+        $this->recalculateShares($bill);
 
         return redirect()->back()->with('success', 'Zaktualizowano kwotę i termin rachunku (' . Carbon::parse($dueDate)->format('d.m.Y') . ').');
     }
@@ -150,15 +189,11 @@ class FlatBillController extends Controller
             abort(403);
         }
 
-        $payment = FlatBillPayment::firstOrCreate(
-            [
-                'flat_bill_id' => $bill->id,
-                'user_id' => $user->id,
-            ],
-            [
-                'status' => FlatBillPayment::STATUS_PENDING,
-            ]
-        );
+        $payment = FlatBillPayment::where('flat_bill_id', $bill->id)->where('user_id', $user->id)->first();
+
+        if (!$payment) {
+            return redirect()->back()->with('error', 'Nie uczestniczysz w rozliczeniu tego rachunku.');
+        }
 
         if ($payment->status !== FlatBillPayment::STATUS_PAID) {
             $payment->update([

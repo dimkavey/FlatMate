@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Flat;
+use App\Models\Task;
+use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -90,9 +92,26 @@ class FlatController extends Controller
             return redirect()->route('flats.setup');
         }
 
-        $user->flat_id = null;
-        $user->is_admin = false;
-        $user->save();
+        $flatId = $user->flat_id;
+        $wasAdmin = (bool) $user->is_admin;
+
+        DB::transaction(function () use ($user, $flatId, $wasAdmin) {
+            // BŁ-05: otwarte zadania osoby, która odchodzi, wracają do puli „Ktokolwiek” (historia wykonanych zostaje)
+            Task::where('flat_id', $flatId)
+                ->where('assigned_to', $user->id)
+                ->where('status', Task::STATUS_TODO)
+                ->update(['assigned_to' => null]);
+
+            $user->flat_id = null;
+            $user->is_admin = false;
+            $user->save();
+
+            // BŁ-04: mieszkanie nie zostaje bez administratora — rolę przejmuje najdłużej zarejestrowany mieszkaniec
+            if ($wasAdmin) {
+                $successor = User::where('flat_id', $flatId)->orderBy('id')->first();
+                $successor?->update(['is_admin' => true]);
+            }
+        });
 
         return redirect()->route('flats.setup')->with('success', 'Opuszczono mieszkanie. Możesz teraz stworzyć nowe lub dołączyć po kodzie.');
     }

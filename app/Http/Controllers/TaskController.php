@@ -125,6 +125,13 @@ class TaskController extends Controller
         $this->ensureSameFlat($user, $task->flat_id);
         $this->ensureCanExecute($user, $task);
 
+        // BŁ-01: drugie kliknięcie (np. ze starej karty) nie nadpisuje, kto i kiedy wykonał zadanie
+        if ($task->isDone()) {
+            $who = $task->completer?->name ?? 'inny mieszkaniec';
+            return redirect()->back()->with('success', 'Zadanie „' . $task->title . '” było już wykonane (' . $who . ', '
+                . $task->completed_at?->format('d.m.Y H:i') . ').');
+        }
+
         $task->update([
             'status' => Task::STATUS_DONE,
             'completed_at' => now(),
